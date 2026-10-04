@@ -1,11 +1,12 @@
 name: Workspace images
 
-# Rebuilds an image when its base image changed upstream, when the Dockerfile or its options changed,
+# Rebuilds an image when its base image changed upstream, when its Dockerfile or options changed, when the
+# Laravel installer has a new release (builder images),
 # or when asked. images.json lists the images; the Dockerfile is the one recipe for all of them.
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/images.yml, Dockerfile, images.json, scripts/**]
+    paths: [.github/workflows/images.yml, Dockerfile, Dockerfile.builder, images.json, scripts/**]
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
@@ -57,21 +58,27 @@ jobs:
         id: need
         env:
           BASE: ${{ matrix.image.base }}
-          REF: ${{ env.IMAGE_PREFIX }}/${{ matrix.image.runtime }}:${{ matrix.image.version }}
+          REF: ${{ env.IMAGE_PREFIX }}/${{ matrix.image.package }}:${{ matrix.image.version }}
+          DOCKERFILE: ${{ matrix.image.dockerfile }}
           FORCE: ${{ inputs.force }}
           IMAGE: ${{ toJSON(matrix.image) }}
         run: |
           code_server="$(jq -r '.codeServer' images.json)"
           install_node="$(jq -r 'if .installNode then "1" else "0" end' <<<"$IMAGE")"
           php_extensions="$(jq -r '.phpExtensions' <<<"$IMAGE")"
+          installer=""
+          if [ "$(jq -r '.kind' <<<"$IMAGE")" = "builder" ]; then
+            installer="$(curl -fsSL https://repo.packagist.org/p2/laravel/installer.json | jq -r '.packages["laravel/installer"][0].version' | sed 's/^v//')"
+          fi
           {
             echo "code_server=$code_server"
             echo "install_node=$install_node"
             echo "php_extensions=$php_extensions"
+            echo "installer=$installer"
           } >> "$GITHUB_OUTPUT"
 
           base_digest="$(docker buildx imagetools inspect "$BASE" --format '{{json .Manifest.Digest}}' | tr -d '"')"
-          recipe="$(printf '%s|%s|%s|%s|%s' "$(cat Dockerfile)" "$code_server" "$install_node" "$php_extensions" "$BASE" | sha256sum | cut -c1-16)"
+          recipe="$(printf '%s|%s|%s|%s|%s|%s' "$(cat "$DOCKERFILE")" "$code_server" "$install_node" "$php_extensions" "$BASE" "$installer" | sha256sum | cut -c1-16)"
           echo "base_digest=$base_digest" >> "$GITHUB_OUTPUT"
           echo "recipe=$recipe" >> "$GITHUB_OUTPUT"
 
@@ -99,17 +106,24 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ matrix.image.dockerfile }}
           load: true
-          tags: smoke:${{ matrix.image.runtime }}-${{ matrix.image.version }}
+          tags: smoke:${{ matrix.image.package }}-${{ matrix.image.version }}
           build-args: |
             BASE_IMAGE=${{ matrix.image.base }}
             CODE_SERVER_VERSION=${{ steps.need.outputs.code_server }}
             INSTALL_NODE=${{ steps.need.outputs.install_node }}
             PHP_EXTENSIONS=${{ steps.need.outputs.php_extensions }}
+            LARAVEL_INSTALLER_VERSION=${{ steps.need.outputs.installer }}
 
       - if: steps.need.outputs.build == 'true'
         name: Smoke test
-        run: scripts/smoke.sh smoke:${{ matrix.image.runtime }}-${{ matrix.image.version }} ${{ matrix.image.runtime }}
+        run: |
+          if [ "${{ matrix.image.kind }}" = "builder" ]; then
+            scripts/smoke-builder.sh smoke:${{ matrix.image.package }}-${{ matrix.image.version }}
+          else
+            scripts/smoke.sh smoke:${{ matrix.image.package }}-${{ matrix.image.version }} ${{ matrix.image.runtime }}
+          fi
 
       - if: steps.need.outputs.build == 'true'
         name: Push by digest
@@ -117,18 +131,21 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ matrix.image.dockerfile }}
           build-args: |
             BASE_IMAGE=${{ matrix.image.base }}
             CODE_SERVER_VERSION=${{ steps.need.outputs.code_server }}
             INSTALL_NODE=${{ steps.need.outputs.install_node }}
             PHP_EXTENSIONS=${{ steps.need.outputs.php_extensions }}
+            LARAVEL_INSTALLER_VERSION=${{ steps.need.outputs.installer }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.base.name=${{ matrix.image.base }}
             org.opencontainers.image.base.digest=${{ steps.need.outputs.base_digest }}
             dev.larakube.workspace.recipe=${{ steps.need.outputs.recipe }}
             dev.larakube.workspace.code-server=${{ steps.need.outputs.code_server }}
-          outputs: type=image,name=${{ env.IMAGE_PREFIX }}/${{ matrix.image.runtime }},push-by-digest=true,name-canonical=true,push=true
+            dev.larakube.builder.laravel-installer=${{ steps.need.outputs.installer }}
+          outputs: type=image,name=${{ env.IMAGE_PREFIX }}/${{ matrix.image.package }},push-by-digest=true,name-canonical=true,push=true
 
       - if: steps.need.outputs.build == 'true'
         name: Keep the digest
@@ -140,7 +157,7 @@ jobs:
       - if: steps.need.outputs.build == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: digests-${{ matrix.image.runtime }}-${{ matrix.image.version }}-${{ matrix.platform }}
+          name: digests-${{ matrix.image.package }}-${{ matrix.image.version }}-${{ matrix.platform }}
           path: /tmp/digests/*
           if-no-files-found: error
 
@@ -156,13 +173,13 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          pattern: digests-${{ matrix.image.runtime }}-${{ matrix.image.version }}-*
+          pattern: digests-${{ matrix.image.package }}-${{ matrix.image.version }}-*
           path: /tmp/digests
           merge-multiple: true
 
       - name: Publish the multi-arch tags
         env:
-          NAME: ${{ env.IMAGE_PREFIX }}/${{ matrix.image.runtime }}
+          NAME: ${{ env.IMAGE_PREFIX }}/${{ matrix.image.package }}
           VERSION: ${{ matrix.image.version }}
         run: |
           shopt -s nullglob
@@ -190,8 +207,9 @@ jobs:
 
       - name: Compare what the CLI pulls with what is built here
         run: |
-          cli="$(larakube workspace:images --json --no-interaction | tail -n1 | jq -r '.images[] | "\(.runtime):\(.version)"' | sort)"
-          here="$(jq -r '.images[] | "\(.runtime):\(.version)"' images.json | sort)"
+          json="$(larakube workspace:images --json --no-interaction | tail -n1)"
+          cli="$( { jq -r '.images[] | "workspace \(.runtime):\(.version)"' <<<"$json"; jq -r '.builders[] | "builder \(.runtime):\(.version)"' <<<"$json"; } | sort)"
+          here="$(jq -r '.images[] | "\(.kind) \(.runtime):\(.version)"' images.json | sort)"
           if [ "$cli" != "$here" ]; then
             echo "::warning::The LaraKube CLI and images.json disagree"
             diff <(echo "$cli") <(echo "$here") || true

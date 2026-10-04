@@ -8,14 +8,17 @@ Container images for LaraKube CLI workspaces: a language toolchain, git and a br
 | `ghcr.io/luchavez-technologies/larakube-workspace/php:<version>` | Laravel, Statamic, WordPress. Built on [Server Side Up](https://serversideup.net/open-source/docker-php/) `cli` |
 | `.../node:<version>` | Next.js, NestJS, AdonisJS, Astro, Vite, Docusaurus |
 
-Published today: `php` and `node`. Python, Java, .NET, Go and Rust are added to `images.json` once tested.
+Published today: `php` and `node`, plus builder images for `larakube new` (below). Python, Java, .NET, Go and Rust are added to `images.json` once tested.
 
 Tags: `<version>` always points at the newest build; `<version>-r<YYYYMMDD>` is fixed.
 
+## Builder images
+`builder-php:<version>` (8.3, 8.4, 8.5) is what `larakube new` runs the Laravel installer in: the Server Side Up `cli-alpine` image with Node, npm and `laravel/installer` already installed, so a new project does not install them on every run. They are rebuilt when the base image, the Dockerfile or a new `laravel/installer` release changes, and each is tested by scaffolding a real app with it. The CLI falls back to the plain base image when a builder cannot be pulled.
+
 ## What is where
-- `Dockerfile`: the one recipe for every image. Build arguments pick the base image, whether to add Node, and extra PHP extensions. The Server Side Up base already carries `pdo_mysql`, `pdo_pgsql`, `zip`, `pcntl`, `redis` and the usual core ones; `images.json` lists only what is added on top (`intl`, `gd`, `bcmath`, `exif`, `mongodb`).
+- `Dockerfile`: the one recipe for every workspace image. `Dockerfile.builder` is the recipe for the builder images. Build arguments pick the base image, whether to add Node, and extra PHP extensions. The Server Side Up base already carries `pdo_mysql`, `pdo_pgsql`, `zip`, `pcntl`, `redis` and the usual core ones; `images.json` lists only what is added on top (`intl`, `gd`, `bcmath`, `exif`, `mongodb`).
 - `images.json`: the images that are published (runtime, version, base image, options) and the pinned code-server version. Add an entry here to publish a new runtime or version; the LaraKube CLI must also offer it.
-- `scripts/smoke.sh`: starts an image and checks the editor and the runtime's tools.
+- `scripts/smoke.sh`: starts a workspace image and checks the editor and the runtime's tools. `scripts/smoke-builder.sh` scaffolds a Laravel app in a builder image.
 
 ## How it works
 - **When it rebuilds.** Daily, a job compares each base image's digest, and a hash of the Dockerfile plus that image's options, with the labels on the published image. A change in either rebuilds just that image. Run the workflow with *force* to rebuild everything.

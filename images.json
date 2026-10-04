@@ -2,6 +2,9 @@
   "codeServer": "4.140.0",
   "images": [
     {
+      "kind": "workspace",
+      "package": "php",
+      "dockerfile": "Dockerfile",
       "runtime": "php",
       "version": "8.5",
       "base": "docker.io/serversideup/php:8.5-cli",
@@ -9,6 +12,9 @@
       "phpExtensions": "intl gd bcmath exif mongodb"
     },
     {
+      "kind": "workspace",
+      "package": "php",
+      "dockerfile": "Dockerfile",
       "runtime": "php",
       "version": "8.4",
       "base": "docker.io/serversideup/php:8.4-cli",
@@ -16,6 +22,9 @@
       "phpExtensions": "intl gd bcmath exif mongodb"
     },
     {
+      "kind": "workspace",
+      "package": "php",
+      "dockerfile": "Dockerfile",
       "runtime": "php",
       "version": "8.3",
       "base": "docker.io/serversideup/php:8.3-cli",
@@ -23,6 +32,9 @@
       "phpExtensions": "intl gd bcmath exif mongodb"
     },
     {
+      "kind": "workspace",
+      "package": "php",
+      "dockerfile": "Dockerfile",
       "runtime": "php",
       "version": "8.2",
       "base": "docker.io/serversideup/php:8.2-cli",
@@ -30,6 +42,9 @@
       "phpExtensions": "intl gd bcmath exif mongodb"
     },
     {
+      "kind": "workspace",
+      "package": "node",
+      "dockerfile": "Dockerfile",
       "runtime": "node",
       "version": "24",
       "base": "docker.io/library/node:24-bookworm",
@@ -37,9 +52,42 @@
       "phpExtensions": ""
     },
     {
+      "kind": "workspace",
+      "package": "node",
+      "dockerfile": "Dockerfile",
       "runtime": "node",
       "version": "22",
       "base": "docker.io/library/node:22-bookworm",
+      "installNode": false,
+      "phpExtensions": ""
+    },
+    {
+      "kind": "builder",
+      "package": "builder-php",
+      "dockerfile": "Dockerfile.builder",
+      "runtime": "php",
+      "version": "8.5",
+      "base": "docker.io/serversideup/php:8.5-cli-alpine",
+      "installNode": false,
+      "phpExtensions": ""
+    },
+    {
+      "kind": "builder",
+      "package": "builder-php",
+      "dockerfile": "Dockerfile.builder",
+      "runtime": "php",
+      "version": "8.4",
+      "base": "docker.io/serversideup/php:8.4-cli-alpine",
+      "installNode": false,
+      "phpExtensions": ""
+    },
+    {
+      "kind": "builder",
+      "package": "builder-php",
+      "dockerfile": "Dockerfile.builder",
+      "runtime": "php",
+      "version": "8.3",
+      "base": "docker.io/serversideup/php:8.3-cli-alpine",
       "installNode": false,
       "phpExtensions": ""
     }
