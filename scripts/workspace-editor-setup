@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Gives a new workspace home the editor settings LaraKube ships (no update check, no telemetry).
+# The home is a volume, so this runs at start; settings the person already has are left alone.
+set -euo pipefail
+
+target="${XDG_CONFIG_HOME:-$HOME/.config}/fresh/config.json"
+if [ ! -f "$target" ]; then
+  mkdir -p "$(dirname "$target")"
+  cp /usr/local/share/larakube/fresh/config.json "$target"
+fi

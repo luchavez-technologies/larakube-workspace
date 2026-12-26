@@ -35,12 +35,12 @@ jobs:
         id: list
         run: echo "images=$(jq -c '.images' images.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Warn when code-server is behind
+      - name: Warn when the editor is behind
         run: |
-          pinned="$(jq -r '.codeServer' images.json)"
-          latest="$(curl -fsSL https://api.github.com/repos/coder/code-server/releases/latest | jq -r '.tag_name' | sed 's/^v//')"
+          pinned="$(jq -r '.fresh.version' images.json)"
+          latest="$(curl -fsSL https://api.github.com/repos/sinelaw/fresh/releases/latest | jq -r '.tag_name' | sed 's/^v//')"
           if [ "$latest" != "$pinned" ]; then
-            echo "::warning::code-server ${latest} is out; images.json pins ${pinned}"
+            echo "::warning::Fresh ${latest} is out; images.json pins ${pinned}"
           fi
 
   build:
@@ -63,7 +63,7 @@ jobs:
           FORCE: ${{ inputs.force }}
           IMAGE: ${{ toJSON(matrix.image) }}
         run: |
-          code_server="$(jq -r '.codeServer' images.json)"
+          pins="$(jq -c 'del(.images)' images.json)"
           install_node="$(jq -r 'if .installNode then "1" else "0" end' <<<"$IMAGE")"
           php_extensions="$(jq -r '.phpExtensions' <<<"$IMAGE")"
           installer=""
@@ -71,14 +71,20 @@ jobs:
             installer="$(curl -fsSL https://repo.packagist.org/p2/laravel/installer.json | jq -r '.packages["laravel/installer"][0].version' | sed 's/^v//')"
           fi
           {
-            echo "code_server=$code_server"
+            echo "fresh=$(jq -r '.fresh.version' <<<"$pins")"
+            echo "fresh_amd64=$(jq -r '.fresh.sha256.amd64' <<<"$pins")"
+            echo "fresh_arm64=$(jq -r '.fresh.sha256.arm64' <<<"$pins")"
+            echo "phpactor=$(jq -r '.languageServers.phpactor.version' <<<"$pins")"
+            echo "phpactor_sha=$(jq -r '.languageServers.phpactor.sha256' <<<"$pins")"
+            echo "ts_server=$(jq -r '.languageServers.typescriptLanguageServer' <<<"$pins")"
+            echo "typescript=$(jq -r '.languageServers.typescript' <<<"$pins")"
             echo "install_node=$install_node"
             echo "php_extensions=$php_extensions"
             echo "installer=$installer"
           } >> "$GITHUB_OUTPUT"
 
           base_digest="$(docker buildx imagetools inspect "$BASE" --format '{{json .Manifest.Digest}}' | tr -d '"')"
-          recipe="$(printf '%s|%s|%s|%s|%s|%s' "$(cat "$DOCKERFILE")" "$code_server" "$install_node" "$php_extensions" "$BASE" "$installer" | sha256sum | cut -c1-16)"
+          recipe="$(printf '%s|%s|%s|%s|%s|%s' "$(cat "$DOCKERFILE" fresh/config.json scripts/workspace-editor-setup)" "$pins" "$install_node" "$php_extensions" "$BASE" "$installer" | sha256sum | cut -c1-16)"
           echo "base_digest=$base_digest" >> "$GITHUB_OUTPUT"
           echo "recipe=$recipe" >> "$GITHUB_OUTPUT"
 
@@ -111,7 +117,14 @@ jobs:
           tags: smoke:${{ matrix.image.package }}-${{ matrix.image.version }}
           build-args: |
             BASE_IMAGE=${{ matrix.image.base }}
-            CODE_SERVER_VERSION=${{ steps.need.outputs.code_server }}
+            RUNTIME=${{ matrix.image.runtime }}
+            FRESH_VERSION=${{ steps.need.outputs.fresh }}
+            FRESH_SHA256_AMD64=${{ steps.need.outputs.fresh_amd64 }}
+            FRESH_SHA256_ARM64=${{ steps.need.outputs.fresh_arm64 }}
+            PHPACTOR_VERSION=${{ steps.need.outputs.phpactor }}
+            PHPACTOR_SHA256=${{ steps.need.outputs.phpactor_sha }}
+            TYPESCRIPT_LANGUAGE_SERVER_VERSION=${{ steps.need.outputs.ts_server }}
+            TYPESCRIPT_VERSION=${{ steps.need.outputs.typescript }}
             INSTALL_NODE=${{ steps.need.outputs.install_node }}
             PHP_EXTENSIONS=${{ steps.need.outputs.php_extensions }}
             LARAVEL_INSTALLER_VERSION=${{ steps.need.outputs.installer }}
@@ -134,7 +147,14 @@ jobs:
           file: ${{ matrix.image.dockerfile }}
           build-args: |
             BASE_IMAGE=${{ matrix.image.base }}
-            CODE_SERVER_VERSION=${{ steps.need.outputs.code_server }}
+            RUNTIME=${{ matrix.image.runtime }}
+            FRESH_VERSION=${{ steps.need.outputs.fresh }}
+            FRESH_SHA256_AMD64=${{ steps.need.outputs.fresh_amd64 }}
+            FRESH_SHA256_ARM64=${{ steps.need.outputs.fresh_arm64 }}
+            PHPACTOR_VERSION=${{ steps.need.outputs.phpactor }}
+            PHPACTOR_SHA256=${{ steps.need.outputs.phpactor_sha }}
+            TYPESCRIPT_LANGUAGE_SERVER_VERSION=${{ steps.need.outputs.ts_server }}
+            TYPESCRIPT_VERSION=${{ steps.need.outputs.typescript }}
             INSTALL_NODE=${{ steps.need.outputs.install_node }}
             PHP_EXTENSIONS=${{ steps.need.outputs.php_extensions }}
             LARAVEL_INSTALLER_VERSION=${{ steps.need.outputs.installer }}
@@ -143,7 +163,7 @@ jobs:
             org.opencontainers.image.base.name=${{ matrix.image.base }}
             org.opencontainers.image.base.digest=${{ steps.need.outputs.base_digest }}
             dev.larakube.workspace.recipe=${{ steps.need.outputs.recipe }}
-            dev.larakube.workspace.code-server=${{ steps.need.outputs.code_server }}
+            dev.larakube.workspace.fresh=${{ steps.need.outputs.fresh }}
             dev.larakube.builder.laravel-installer=${{ steps.need.outputs.installer }}
           outputs: type=image,name=${{ env.IMAGE_PREFIX }}/${{ matrix.image.package }},push-by-digest=true,name-canonical=true,push=true
 

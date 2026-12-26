@@ -1,7 +1,8 @@
 # LaraKube workspace images
 
-Container images for LaraKube CLI workspaces: a language toolchain, git and a browser editor
-([code-server](https://github.com/coder/code-server), MIT), run on a server you own.
+Container images for LaraKube CLI workspaces: a language toolchain, git, a terminal editor
+([Fresh](https://github.com/sinelaw/fresh), GPL-3.0) and the runtime's language server, run on a server you own.
+There is no editor web page in the image: people open a terminal in the workspace and run `fresh`.
 
 | Image | Frameworks |
 | --- | --- |
@@ -17,21 +18,30 @@ Tags: `<version>` always points at the newest build; `<version>-r<YYYYMMDD>` is 
 
 ## What is where
 - `Dockerfile`: the one recipe for every workspace image. `Dockerfile.builder` is the recipe for the builder images. Build arguments pick the base image, whether to add Node, and extra PHP extensions. The Server Side Up base already carries `pdo_mysql`, `pdo_pgsql`, `zip`, `pcntl`, `redis` and the usual core ones; `images.json` lists only what is added on top (`intl`, `gd`, `bcmath`, `exif`, `mongodb`).
-- `images.json`: the images that are published (runtime, version, base image, options) and the pinned code-server version. Add an entry here to publish a new runtime or version; the LaraKube CLI must also offer it.
-- `scripts/smoke.sh`: starts a workspace image and checks the editor and the runtime's tools. `scripts/smoke-builder.sh` scaffolds a Laravel app in a builder image.
+- `images.json`: the images that are published (runtime, version, base image, options) and the pinned versions and checksums of the editor and language servers. Add an entry here to publish a new runtime or version; the LaraKube CLI must also offer it.
+- `fresh/config.json`: the editor settings a new workspace starts with (update check and telemetry off). `scripts/workspace-editor-setup` copies them into the home volume at start, unless the person already has settings.
+- `scripts/smoke.sh`: starts a workspace image and checks the editor, its language server and the runtime's tools. `scripts/smoke-builder.sh` scaffolds a Laravel app in a builder image.
 
 ## How it works
 - **When it rebuilds.** Daily, a job compares each base image's digest, and a hash of the Dockerfile plus that image's options, with the labels on the published image. A change in either rebuilds just that image. Run the workflow with *force* to rebuild everything.
-- **What is checked.** Each image is built and started, then `scripts/smoke.sh` confirms the editor answers, the user is uid 1000 and the runtime's tools exist. Only a passing image is pushed.
+- **What is checked.** Each image is built and started, then `scripts/smoke.sh` confirms the editor and language server are there, the user is uid 1000 and the runtime's tools exist. Only a passing image is pushed.
 - **Both architectures.** amd64 and arm64 are built on native runners and joined into one multi-arch tag.
-- **code-server.** Pinned in `images.json`; the workflow warns when a newer release is out.
+- **Fresh.** Pinned in `images.json` with a checksum per architecture; the workflow warns when a newer release is out.
+- **Language servers.** TypeScript in every image; Phpactor (MIT) in the PHP ones. Pinned in `images.json`.
 - **Staying in step with the CLI.** LaraKube CLI offers runtimes and versions in its forms and pulls these images by tag. A non-blocking job reports when the two lists differ.
 
 ## Try one locally
 ```bash
 docker build -t workspace-php \
   --build-arg BASE_IMAGE=docker.io/serversideup/php:8.4-cli \
-  --build-arg CODE_SERVER_VERSION=4.140.0 \
+  --build-arg RUNTIME=php \
+  --build-arg FRESH_VERSION=0.5.13 \
+  --build-arg FRESH_SHA256_AMD64="$(jq -r .fresh.sha256.amd64 images.json)" \
+  --build-arg FRESH_SHA256_ARM64="$(jq -r .fresh.sha256.arm64 images.json)" \
+  --build-arg PHPACTOR_VERSION="$(jq -r .languageServers.phpactor.version images.json)" \
+  --build-arg PHPACTOR_SHA256="$(jq -r .languageServers.phpactor.sha256 images.json)" \
+  --build-arg TYPESCRIPT_LANGUAGE_SERVER_VERSION=6.1.0 \
+  --build-arg TYPESCRIPT_VERSION=7.1.2 \
   --build-arg INSTALL_NODE=1 \
   --build-arg PHP_EXTENSIONS="intl gd bcmath exif mongodb" .
 scripts/smoke.sh workspace-php php

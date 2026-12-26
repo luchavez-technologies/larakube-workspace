@@ -1,5 +1,19 @@
 {
-  "codeServer": "4.140.0",
+  "fresh": {
+    "version": "0.5.13",
+    "sha256": {
+      "amd64": "6f488306f6e0ac9695cb959466abd5faa5dd3276e2ce996ef012e9bc3353f176",
+      "arm64": "8165f47131f018e17f72a3e2b9c757793be3be582b0cb7cae32d16fc3e599f65"
+    }
+  },
+  "languageServers": {
+    "phpactor": {
+      "version": "2026.11.22.0",
+      "sha256": "1ae84e18348754a94ad28b14d3ec341aded0d2c082be61e155bc33fc42690659"
+    },
+    "typescriptLanguageServer": "6.1.0",
+    "typescript": "7.1.2"
+  },
   "images": [
     {
       "kind": "workspace",
