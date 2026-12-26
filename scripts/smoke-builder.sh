@@ -6,7 +6,8 @@ set -euo pipefail
 
 image="${1:?image}"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# The app is written by root inside the container, so the container has to delete it.
+trap 'docker run --rm -v "$work:/var/www/html" --user root "$image" rm -rf /var/www/html/smoke-app >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
 docker run --rm "$image" sh -c 'php -v | head -n1 && composer --version && node -v && npm -v && laravel --version'
 
